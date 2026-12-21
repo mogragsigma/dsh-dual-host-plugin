@@ -3,6 +3,9 @@ import {createOnboardingModelBinding} from './onboarding-models.js';
 export const TOKEN_PLAN_PROVIDER='dsh-onboarding-token-cn';
 export const TOKEN_PLAN_NAME='阿里云 Token Plan（双端配置）';
 export const TOKEN_PLAN_ENDPOINT='https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
+// pi-ai 1.10 renamed the built-in Team CN catalog's service. Use its
+// model metadata only. A catalog update must never reroute an existing key.
+const catalogOrigins=new Set([TOKEN_PLAN_ENDPOINT,'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1']);
 const fail=()=>{throw Error('ONBOARDING_MODEL_ADAPTER_UNAVAILABLE');};
 // Load only when this optional service is previewed/enabled. A missing optional
 // dependency must not prevent the base DeepSeek onboarding from starting.
@@ -21,13 +24,13 @@ export function createOnboardingTokenPlanModels(ctx,config={},runtime={}){
  async function prepare(){
   if(!prepared)prepared=(async()=>{
    const d=await (runtime.loadTokenPlan??dependencies)(),source=d.catalog.qwenTokenPlanCnProvider();
-   if(source.id!=='qwen-token-plan-cn'||source.baseUrl!==TOKEN_PLAN_ENDPOINT)fail();
+   if(source.id!=='qwen-token-plan-cn'||!catalogOrigins.has(source.baseUrl))fail();
    const catalog=source.getModels();
-   if(!catalog.length||catalog.some(m=>m.api!=='openai-completions'||m.baseUrl!==TOKEN_PLAN_ENDPOINT))fail();
+   if(!catalog.length||catalog.some(m=>m.api!=='openai-completions'||m.baseUrl!==source.baseUrl||m.provider!==source.id||m.headers!==undefined))fail();
    const piProvider=d.models.createProvider({id:TOKEN_PLAN_PROVIDER,name:TOKEN_PLAN_NAME,baseUrl:TOKEN_PLAN_ENDPOINT,
     // No env, file, OAuth or native credential fallback. resolveApiKey below is authoritative.
     auth:{apiKey:{name:TOKEN_PLAN_NAME,resolve:async({credential})=>credential?.key?{auth:{apiKey:credential.key},source:TOKEN_PLAN_NAME}:undefined}},
-    models:catalog.map(m=>({...m,provider:TOKEN_PLAN_PROVIDER})),api:d.protocol.openAICompletionsApi()});
+    models:catalog.map(m=>({...m,provider:TOKEN_PLAN_PROVIDER,baseUrl:TOKEN_PLAN_ENDPOINT})),api:d.protocol.openAICompletionsApi()});
    const profile={provider:TOKEN_PLAN_PROVIDER,displayName:TOKEN_PLAN_NAME,baseURL:TOKEN_PLAN_ENDPOINT,
     api:'openai-completions',reasoning:'high',streamIdleTimeoutMs:300000,maxRequestImageBytes:20971520,
     requestImagePixelBudget:4194304,requestImageMaxBytes:1048576,

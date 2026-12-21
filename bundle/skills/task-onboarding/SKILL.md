@@ -315,6 +315,8 @@ description: 用户首次配置双端插件、询问配置导览、必填字段�
 - 合同 2 的 `maintenance_apply` 须明确确认同一预览 id／摘要，且基线未变、五分钟内；
   仅操作列出的规则与 Skill，不替代开发、commit、push 或发布授权。
 - 用户在自有规则块之外追加或改写的文字逐字节保留；块内或 Skill 内容有改动则待核对。
+  本地升级若返回 canPreserveCustom，可用 maintenance_preview（action=upgrade、preserveCustom=true）
+  另做保留预览；再次确认后仅更新其余文件。保留项不是新版原文，不当作已覆盖、已加载或可删除。
   缺失原有用户规则文件不从旧备份偷偷重建；同名未知 Skill、链接不认领。
 - 应用先存持久事务，再把原文件移入本 Host 私有备份，用拒绝覆盖方式发布；
   新出现的用户文件或并发改动保留并报告 needs_review，不强删、不覆盖。

@@ -73,10 +73,13 @@ test('official public provider honors exact per-call model, credential resolutio
  const oldFetch=globalThis.fetch,env=Object.entries(process.env).filter(([k])=>/^(https?|all)_proxy$/i.test(k));for(const [k]of env)delete process.env[k];
  let resolutions=0,sends=0,records=0;const ctx={get:()=>({async resolve(ref){assert.equal(ref,'TEST_SEARCH_KEY');resolutions++;return {value:'fixture-not-a-real-key'};}})};
  try{
-  globalThis.fetch=async(url,o)=>{sends++;assert.equal(records,sends);assert.equal(url,request('x',policy).endpoint);assert.equal(o.redirect,'error');assert.equal(JSON.parse(o.body).model,policy.model);return new Response(JSON.stringify({content:[{type:'web_search_tool_result',content:[{type:'web_search_result',url:'https://example.com/',title:'Example'}]}]}),{status:200,headers:{'Content-Type':'application/json'}});};
+  globalThis.fetch=async(url,o)=>{sends++;assert.equal(records,sends);assert.equal(url,request('x',policy).endpoint);assert.equal(o.redirect,'error');assert.equal(new Headers(o.headers).get('x-api-key'),'fixture-not-a-real-key');assert.equal(new Headers(o.headers).get('authorization'),'Bearer fixture-not-a-real-key');assert.equal(JSON.parse(o.body).model,policy.model);return new Response(JSON.stringify({content:[{type:'web_search_tool_result',content:[{type:'web_search_result',url:'https://example.com/',title:'Example'}]}]}),{status:200,headers:{'Content-Type':'application/json'}});};
   const reader=await createTaskSearchReader(ctx,{credentialRef:'TEST_SEARCH_KEY'});await reader.search('query',policy,new AbortController().signal,r=>{assert.deepEqual(r,request('query',policy));records++;});assert.equal(sends,1);assert.equal(resolutions,1);
   await assert.rejects(reader.search('query',policy,new AbortController().signal,()=>{throw Error('ledger unavailable');}),/ledger unavailable/);assert.equal(sends,1);
   await assert.rejects(reader.search('query',{...policy,provider:'other'},new AbortController().signal,()=>{}),/PROVIDER_UNSUPPORTED/);assert.equal(sends,1);
+  const missing=await createTaskSearchReader({get:k=>k==='credentials'?{resolve:async()=>undefined}:assert.fail('unexpected account lookup')},{credentialRef:'TEST_SEARCH_KEY'});
+  await assert.rejects(missing.search('query',policy,new AbortController().signal,()=>assert.fail('no dispatch')),/SOURCE_SEARCH_CREDENTIAL_UNAVAILABLE/);
+  assert.equal(sends,1);
  }finally{globalThis.fetch=oldFetch;for(const [k,v]of env)process.env[k]=v;}
 });
 

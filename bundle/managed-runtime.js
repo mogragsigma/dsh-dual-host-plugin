@@ -1,5 +1,6 @@
 // R3 primitives shared by the coordinator and managed execution endpoints.
 // No IM identity, session deletion, implicit retry or replacement-session recovery.
+import {validPolicy} from './task-context.js';
 import {CLOUD_TASK_POLICY} from './managed-cloud-policy.js';
 import {randomUUID} from 'node:crypto';
 import {isAbsolute,normalize} from 'node:path';
@@ -108,10 +109,27 @@ export class ManagedBudget {
 
 // Persist exactly the target Host's resolved route. An execution-role default is
 // subordinate to an explicit task route; absent effort is not forced to `high`.
+// currentSelection owns the default; resolveCallConfig validates an exact route.
+// Inventory reads must not run model discovery or write Host settings.
+export function managedDefault(ctx,roleDefault){
+ if(roleDefault!=null){
+  try{return validPolicy(roleDefault);}catch{fail('MODEL_POLICY_INVALID');}
+ }
+ try{
+  const service=typeof ctx.get==='function'?ctx.get('agentDefaultModel'):ctx.agentDefaultModel;
+  if(!service&&typeof ctx.get!=='function')return null; // legacy standalone resolver
+  return validPolicy(service.currentSelection());
+ }catch{fail('MODEL_DEFAULT_UNAVAILABLE');}
+}
 export async function resolveManagedModel(ctx,explicit,roleDefault){
- const input=explicit??roleDefault??{};
  if(!ctx.llm?.resolveCallConfig)fail('MODEL_UNAVAILABLE');
- const p=await ctx.llm.resolveCallConfig(input,AbortSignal.timeout(5000));
+ let input;
+ if(explicit!=null){
+  try{input=validPolicy(explicit);}catch{fail('MODEL_POLICY_INVALID');}
+ }else input=managedDefault(ctx,roleDefault)??{};
+ let p;
+ try{p=await ctx.llm.resolveCallConfig({...input},AbortSignal.timeout(5000));}
+ catch{fail(input.provider?'MODEL_RESOLUTION_FAILED':'MODEL_DEFAULT_UNAVAILABLE');}
  if(!text(p?.provider)||!text(p?.model)||input.provider&&p.provider!==input.provider||input.model&&p.model!==input.model||input.reasoningEffort!==undefined&&p.reasoningEffort!==input.reasoningEffort)fail('MODEL_CHANGED');
  return {provider:p.provider,model:p.model,...(p.reasoningEffort!==undefined?{reasoningEffort:p.reasoningEffort}:{})};
 }

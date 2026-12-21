@@ -11,6 +11,16 @@ import {createServer} from 'node:net';
 import {realpathSync,statSync} from 'node:fs';
 import {isAbsolute,relative,resolve,dirname,basename} from 'node:path';
 import {ManagedSessions,selectManagedModel} from './managed-runtime.js';
+
+// Only restricted legacy tasks use the allow-list. Never broaden permissions
+// when a Host cannot enumerate the tools of this particular agent.
+export function restrictedToolNames(tools,agent,role){
+ const definitions=typeof tools.getAll==='function'?tools.getAll(agent):
+  typeof tools.definitions==='function'?tools.definitions(agent):tools.schemas?.(agent);
+ if(!Array.isArray(definitions))throw Error('TASK_TOOL_REGISTRY_UNAVAILABLE');
+ const scope=role==='local'?localAllowed:allowed;
+ return definitions.map(t=>t.name).filter(n=>scope.has(n));
+}
 const json=JSON.stringify,fail=s=>{throw Error('TASK_EXECUTION_'+s);};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const allowed=new Set(['read','read_image','write','edit','apply_patch','glob','grep','str_replace_editor','bash','skill','job_list','job_output','job_kill','subagent','send_message','interrupt_agent','list_agents','web_fetch','working_directory','managed_context','managed_report','managed_search','managed_command','managed_evidence','managed_artifact']);
@@ -244,7 +254,7 @@ export class ManagedEndpoint {
     await this.ctx.agentPresets.mount(a,'standard');
     agent.session.append('sandbox/mode',{mode:this.g.c.role==='cloud'?'danger-full-access':'workspace-write'});
     agent.session.append('approval/policy',{policy:'never'});
-    if(!autonomous(b.item.spec))a.tools.restrict({allow:this.ctx.tools.definitions(agent).map(t=>t.name).filter(n=>(this.g.c.role==='local'?localAllowed:allowed).has(n))});
+    if(!autonomous(b.item.spec))a.tools.restrict({allow:restrictedToolNames(this.ctx.tools,agent,this.g.c.role)});
    }});b.agent=h.agent;
    // On resume, persisted native model selection wins over constructor options.
    // Record the newly approved route through the native public selection API.

@@ -4,13 +4,13 @@ import fs from 'node:fs/promises';
 import {VERSION} from '../bundle/link-contract.js';
 
 const read = async name => JSON.parse(await fs.readFile(new URL('../' + name, import.meta.url)));
-const hostVersion = '0.2.2-rc.1';
+const hostVersion = '0.3.0-rc.4';
 const identity = '@mogragsigma/dsh-dual-host-plugin';
 
 test('current root and archive manifests have one release identity and dependency contract', async () => {
   const root = await read('package.json'), bundle = await read('bundle/package.json');
   assert.equal(root.name, identity);
-  assert.equal(root.version, '2.0.1');
+  assert.equal(root.version, '2.0.2');
   assert.equal(VERSION, root.version);
   for (const key of ['name', 'version', 'dependencies', 'peerDependencies', 'peerDependenciesMeta',
     'engines', 'dsh', 'author', 'license', 'publishConfig']) assert.deepEqual(bundle[key], root[key], key);

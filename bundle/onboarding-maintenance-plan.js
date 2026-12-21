@@ -26,7 +26,10 @@ export function createMaintenancePlanner(config={},runtime={}){
  function boundary(){onboardingIdentity(config);return onboardingBoundary(config,runtime,'installation');}
  function available(){try{boundary();return true;}catch{return false;}}
 
- async function inspect(action){
+ async function inspect(action,preserveCustom=false){
+  const local=onboardingIdentity(config).role==='local';
+  if(preserveCustom&&(!local||action!=='upgrade'))fail('INVALID_ARGUMENTS');
+  const reviewable=new Set(),skipped=[];
   const {paths:p,roots,isolated}=boundary(),state=path.join(p.dsh.path,'dual-host-onboarding');
   const observations=[],conflicts=[],changes=[],retained=[],rows=[],operations=[],nextFiles=[];let ownedDirs=[];
   const conflict=(code,file)=>conflicts.push({code:'ONBOARDING_MAINTENANCE_'+code,...(file?{path:file}:{})});
@@ -65,14 +68,16 @@ export function createMaintenancePlanner(config={},runtime={}){
   const finish=(metadata={})=>{
    conflicts.sort((a,b)=>(a.path??'').localeCompare(b.path??'')||a.code.localeCompare(b.code));
    observations.sort((a,b)=>a.path.localeCompare(b.path));
-   const fingerprint=hash(JSON.stringify({action,roots,observations,conflicts,changes,metadata}));
+   const canPreserveCustom=local&&action==='upgrade'&&!preserveCustom&&conflicts.length>0&&
+    conflicts.every(x=>reviewable.has(x.path)&&['ONBOARDING_MAINTENANCE_OWNED_RULE_BLOCK_CHANGED','ONBOARDING_MAINTENANCE_OWNED_SKILL_CHANGED'].includes(x.code));
+   const fingerprint=hash(JSON.stringify({action,roots,observations,conflicts,changes,metadata,...(preserveCustom?{preserveCustom,skipped}:{})}));
    const view={contract:2,action,scope:isolated?'isolated_managed_rules_and_skills_only':'current_host_managed_rules_and_skills_only',
     ...metadata,fingerprint,planReady:conflicts.length===0,canApply:false,mutationAvailable:false,
-    conflicts,changes:conflicts.length?[]:changes,files:rows,retained,
+    canPreserveCustom,preserveCustom,conflicts,changes:conflicts.length?[]:changes,files:rows,retained,
     preserved:{userRulesOutsideOwnedBlock:true,unknownSkillFiles:true,pluginBinary:true,credentials:true,
      tasksAndArtifacts:true,nativeDSHConfiguration:true,thirdPartyPlugins:true,cloudInstance:true},
     initialization:false,activationVerified:false,executionAuthorized:false,repositoryWriteAuthorized:false};
-   return {view,context:{p,roots,isolated,state},operations,nextFiles,observations,manifest,ownedDirs};
+   return {view,context:{p,roots,isolated,state},operations,nextFiles,observations,manifest,ownedDirs,skipped};
   };
   const lock=await observe(path.join(state,'lock.json'));
   if(lock&&!lock.missing)conflict('RECOVERY_REQUIRED',path.join(state,'lock.json'));
@@ -105,7 +110,8 @@ export function createMaintenancePlanner(config={},runtime={}){
      if(typeof row.createdFile!=='boolean'||row.kind!==(rule?'global_rules':'skill'))fail('MAINTENANCE_OWNERSHIP_REVIEW');
      const addition=decode(row.managedData);if(hash(addition)!==row.sourceHash||!rule&&hash(addition)!==row.sha256)fail('MAINTENANCE_OWNERSHIP_REVIEW');
      if(rule)checkedBlock(addition);else utf8(addition);
-     owned.push({path:row.path,kind:row.kind,name,addition,createdFile:row.createdFile,afterHash:row.sha256});continue;
+     if(row.preservedFor!==undefined&&(!local||!digest(row.preservedFor)))fail('MAINTENANCE_OWNERSHIP_REVIEW');
+     owned.push({path:row.path,kind:row.kind,name,addition,createdFile:row.createdFile,afterHash:row.sha256,preservedFor:row.preservedFor});continue;
     }
     const item=journal.items.find(i=>i?.path===row.path);
     if(!item||item.phase!=='done'||!['create','append'].includes(item.action)||!item.before||
@@ -144,16 +150,32 @@ export function createMaintenancePlanner(config={},runtime={}){
     // A version label is not enough: repair must use the exact installed content.
     if(action==='repair'){
      const oldSkills=owned.filter(x=>x.kind==='skill');
-     if(oldSkills.length!==newSkills.size||oldSkills.some(x=>!newSkills.has(x.name)||hash(newSkills.get(x.name))!==hash(x.addition)))conflict('REPAIR_SOURCE_CHANGED');
+     if(oldSkills.length!==newSkills.size||oldSkills.some(x=>!newSkills.has(x.name)||hash(newSkills.get(x.name))!==(x.preservedFor??hash(x.addition))))conflict('REPAIR_SOURCE_CHANGED');
     }
    }catch{conflict('SOURCE_REVIEW');return finish({state:'needs_review',installedVersion:manifest.version});}
   }
+  // Carry forward only the ORIGINAL owned bytes, never the user's current
+  // text or digest as a new ownership proof. preservedFor identifies the
+  // skipped package source for same-version repair, not the installed bytes.
+  const preserve=(i,target)=>{
+   if(!local||action==='uninstall'||!target)return false;
+   if(!i.preservedFor&&!preserveCustom){reviewable.add(i.path);return false;}
+   skipped.push(i.path);
+   retained.push({path:i.path,reason:'custom_content_preserved'});
+   rows.push({path:i.path,kind:i.kind,state:'preserved_custom'});
+   nextFiles.push({path:i.path,kind:i.kind,sha256:i.afterHash,sourceHash:hash(i.addition),
+    managedData:i.addition.toString('base64'),createdFile:i.createdFile,preservedFor:action==='inspect'?i.preservedFor:hash(target)});
+   return true;
+  };
   let projectedGlobals=0;
   const globals=new Map();for(const file of p.globalCandidates){const s=await observe(file);globals.set(file,s);if(s)projectedGlobals+=bytes(s).length;}
   for(const i of owned){
    const current=i.kind==='global_rules'?globals.get(i.path):await observe(i.path);
    if(!current)continue;
+   if(i.preservedFor&&current.missing){conflict('CUSTOM_FILE_MISSING',i.path);continue;}
    if(i.kind==='global_rules'){
+    const eol=checkedBlock(i.addition),next=newTemplate===null?i.addition:Buffer.from(eol+eol+BEGIN+eol+newTemplate.replace(/\r?\n/g,eol)+eol+END+eol);
+    if(action==='repair'&&hash(next)!==(i.preservedFor??hash(i.addition)))conflict('REPAIR_SOURCE_CHANGED',i.path);
     let prefix=Buffer.alloc(0),suffix=Buffer.alloc(0);
     if(current.missing){
      if(action==='inspect'){rows.push({path:i.path,kind:i.kind,state:'missing'});conflict('FILE_MISSING',i.path);continue;}
@@ -164,11 +186,14 @@ export function createMaintenancePlanner(config={},runtime={}){
      const content=bytes(current);let text;
      try{text=utf8(content);}catch{conflict('ENCODING_REVIEW',i.path);continue;}
      const at=content.indexOf(i.addition);
-     if(at<0||content.indexOf(i.addition,at+i.addition.length)!==-1||count(text,BEGIN)!==1||count(text,END)!==1){conflict('OWNED_RULE_BLOCK_CHANGED',i.path);continue;}
+     const unique=count(text,BEGIN)===1&&count(text,END)===1&&text.indexOf(BEGIN)<text.indexOf(END);
+     if(at<0||!unique){
+      const lines=text.split(/\r?\n/);
+      if(unique&&lines.includes(BEGIN)&&lines.includes(END)&&preserve(i,next))continue;
+      conflict('OWNED_RULE_BLOCK_CHANGED',i.path);continue;
+     }
      prefix=content.subarray(0,at);suffix=content.subarray(at+i.addition.length);
     }
-    const eol=checkedBlock(i.addition),next=newTemplate===null?i.addition:Buffer.from(eol+eol+BEGIN+eol+newTemplate.replace(/\r?\n/g,eol)+eol+END+eol);
-    if(action==='repair'&&hash(next)!==hash(i.addition))conflict('REPAIR_SOURCE_CHANGED',i.path);
     const after=action==='uninstall'?Buffer.concat([prefix,suffix]):Buffer.concat([prefix,next,suffix]);
     // A pre-existing empty user file is retained. Only our created, still-empty file can disappear.
     const remove=action==='uninstall'&&after.length===0&&i.createdFile;
@@ -183,7 +208,11 @@ export function createMaintenancePlanner(config={},runtime={}){
     if(sharedNames===null)continue;
     // Even an empty, pre-existing same-name shared directory is a conflict.
     if(observations.some(x=>x.path===shared&&!x.missing&&x.identity))conflict('SHARED_SKILL_CONFLICT',shared);
-    if(!current.missing&&current.sha256!==i.afterHash){conflict('OWNED_SKILL_CHANGED',i.path);continue;}
+    if(!current.missing&&current.sha256!==i.afterHash){
+     try{utf8(bytes(current));}catch{conflict('ENCODING_REVIEW',i.path);continue;}
+     if(preserve(i,action==='inspect'?i.addition:newSkills?.get(i.name)))continue;
+     conflict('OWNED_SKILL_CHANGED',i.path);continue;
+    }
     if(action==='inspect'){
      rows.push({path:i.path,kind:i.kind,state:current.missing?'missing':'unchanged'});
      if(current.missing)conflict('FILE_MISSING',i.path);continue;
@@ -201,7 +230,7 @@ export function createMaintenancePlanner(config={},runtime={}){
    if(before)add(target,'skill',before,data,'install_new_owned_skill',{managedText:utf8(data)});
   }
   if(projectedGlobals>61440)conflict('GLOBAL_BUDGET_REVIEW');
-  return finish({state:conflicts.length?'needs_review':'inspected',installationId:manifest.id,installedVersion:manifest.version,
+  return finish({state:conflicts.length?'needs_review':skipped.length?'custom_preserved':'inspected',installationId:manifest.id,installedVersion:manifest.version,
    targetVersion,globalBytes:projectedGlobals,byteLimit:61440});
  }
  async function preview(args){

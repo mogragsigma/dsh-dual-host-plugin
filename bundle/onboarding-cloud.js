@@ -8,7 +8,7 @@ import {connection,identity,hostKeys,createSSH,digest,fail,shellQuote} from './o
 import {validateRemoteSnapshot} from './onboarding-cloud-contract.js';
 import {createCloudOperations} from './onboarding-cloud-operation.js';
 import {cloudPackage} from './onboarding-cloud-package.js';
-import {createNodeBootstrap} from './onboarding-node.js';
+import {createNodeBootstrap,supportsStandaloneNode} from './onboarding-node.js';
 const OWNER='dsh-dual-host-onboarding',BINDING='dsh-task-gateway/onboarding-ssh-v1',PLAN='dsh-task-gateway/onboarding-cloud-plan-v1';
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
 const exact=(x,fields)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join()===fields.sort().join();
@@ -71,7 +71,7 @@ export function createOnboardingCloud(ctx,config={},runtime={}){
   if(!tools.node)return {state:'runtime_bootstrap_required',platform:'Linux',architecture:parts[2],tools,remoteWrites:0};
   const nodeVersion=(await ssh.execute(binding,shellQuote(tools.node)+' --version')).trim();
   if(!/^v\d+\.\d+\.\d+$/.test(nodeVersion))fail('CLOUD_RESPONSE_INVALID');
-  if(Number(nodeVersion.slice(1).split('.')[0])<22)return {state:'runtime_bootstrap_required',platform:'Linux',architecture:parts[2],tools,nodeVersion:nodeVersion.slice(1),remoteWrites:0};
+  if(!supportsStandaloneNode(nodeVersion.slice(1)))return {state:'runtime_bootstrap_required',platform:'Linux',architecture:parts[2],tools,nodeVersion:nodeVersion.slice(1),remoteWrites:0};
   const program=await fs.readFile(new URL('./onboarding-remote-probe.js',import.meta.url),'utf8');
   const response=await ssh.execute(binding,shellQuote(tools.node)+' --input-type=module -e '+shellQuote(program),JSON.stringify({installationId:binding.installationId,parent:setting?.remoteParent??null}));
   let r;try{r=JSON.parse(response);}catch{fail('CLOUD_RESPONSE_INVALID');}
@@ -92,7 +92,7 @@ export function createOnboardingCloud(ctx,config={},runtime={}){
    else{
     if(snapshot.rootExists)conflicts.push(snapshot.owner?.matches?'owned_installation_requires_recovery':'existing_unowned_root');
     if(!snapshot.writable)conflicts.push('remote_parent_not_writable');
-    if(!snapshot.tools.npm||Number(snapshot.node.version.split('.')[0])<22)conflicts.push('runtime_bootstrap_required');
+    if(!snapshot.tools.npm||!supportsStandaloneNode(snapshot.node.version))conflicts.push('runtime_bootstrap_required');
     if(!['x64','arm64'].includes(snapshot.arch))conflicts.push('unsupported_runtime_architecture');
     if(snapshot.freeBytes===null||snapshot.freeBytes<2147483648)conflicts.push('insufficient_or_unknown_disk');
    }

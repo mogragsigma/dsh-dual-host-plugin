@@ -72,3 +72,12 @@ test('incomplete first journal remains visible even with a stale browser receipt
 test('recovery confirmation shows original operation and affected owned files',async()=>{
  const ui=await fs.readFile(new URL('../ui-source/onboarding/maintenance.jsx',import.meta.url),'utf8');assert(ui.includes('当前事务'));assert(ui.includes('原事务涉及'));assert(ui.includes('state.current.files.map'));assert(ui.includes('label="原操作"'));
 });
+
+test('C202 only a reviewable conflict enables a separate preserve preview; never implies apply',async()=>{
+ const f=fixture();await f.act('refresh');assert.equal(await f.act('preserve'),false);
+ await f.act('upgrade');assert.equal(await f.act('preserve'),false);
+ f.get().plan.canApply=false;f.get().plan.canPreserveCustom=true;
+ assert.equal(await f.act('preserve'),true);
+ assert.deepEqual(f.calls.at(-1),{method:'maintenance_preview',args:{action:'upgrade',preserveCustom:true}});
+ assert(!f.calls.some(x=>x.method==='maintenance_apply'));
+});

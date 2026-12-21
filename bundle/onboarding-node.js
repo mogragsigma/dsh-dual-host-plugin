@@ -6,7 +6,14 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {credentialKey} from '@deepseek-ai/dsh-credentials';
 import {digest,fail,shellQuote} from './onboarding-ssh.js';
 import {ancestors,snapshot,bytes} from './onboarding-install-fs.js';
-export const NODE_RELEASE=Object.freeze({version:'22.23.4',hashes:Object.freeze({x64:'b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406',arm64:'f7a1e486dbc8b286847815b477d4fb5e9fb963ed4489c3e1588853d685f589f9'})});
+// New standalone DSH 0.3.0-rc.4 only; never constrain an existing 0.2.x Host.
+export function supportsStandaloneNode(version){
+ if(!/^\d+\.\d+\.\d+$/.test(version))return false;
+ const [major,minor,patch]=version.split('.').map(Number);
+ return major===24&&(minor>22||minor===22&&patch>=3) ||
+        major===26&&(minor>13||minor===13&&patch>=1) || major>26;
+}
+export const NODE_RELEASE=Object.freeze({version:'24.22.3',hashes:Object.freeze({x64:'061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2',arm64:'261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8'})});
 const OWNER='dsh-dual-host-node-bootstrap',PLAN=credentialKey('dsh-task-gateway','onboarding-node-plan-v1'),OP=credentialKey('dsh-task-gateway','onboarding-node-operation-v1');
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x),hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join()===keys.sort().join();

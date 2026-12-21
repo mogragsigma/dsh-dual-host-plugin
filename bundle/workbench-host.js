@@ -1,5 +1,6 @@
 import {developmentConfiguration} from './task-board-development.js';
 import {ownedA2ASession,a2aSession,a2aRecentRuns} from './task-board-a2a.js';
+import {nativeEntryUrl} from './native-web-entry.js';
 import {WorkbenchProxy} from './workbench-proxy.js';
 import {SshConnector} from './ssh-connector.js';
 import {readFile} from 'node:fs/promises';
@@ -41,9 +42,7 @@ export class Workbench {
    if(typeof args.session_id!=='string'||!(this.g.scheduler?.jobs.db.prepare('SELECT 1 FROM runs WHERE session_id=?').get(args.session_id)||ownedA2ASession(this.g,args.session_id)))throw Error('WORKBENCH_SESSION_NOT_FOUND');
   }
   if(args.a2a!==undefined||args.session_id?.startsWith('a2a-'))await a2aSession(this.ctx,this.g,{...args.a2a,session_id:args.session_id});
-  const server=this.ctx.get('webServer'),connection=this.ctx.get('connection');
-  if(!server||!connection?.authenticatedUrl||server.host!=='127.0.0.1'||server.protocol!=='http:')throw Error('WORKBENCH_CLOUD_UNAVAILABLE');
-  return {url:connection.authenticatedUrl(server.getOrigin()),instance_id:this.g.instanceId,session_id:args.session_id??null};
+  return {url:nativeEntryUrl(this.ctx),instance_id:this.g.instanceId,session_id:args.session_id??null};
  }
  async ensureCarrier(){
   if(this.proxy)return;

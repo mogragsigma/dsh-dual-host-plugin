@@ -6,6 +6,7 @@ import {isManagedGatewayRuntime} from './onboarding-task-runtime-contract.js';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
+import {nativeEntryUrl} from './native-web-entry.js';
 import {agentEvents,assembleContextFor} from '@deepseek-ai/dsh-agent';
 export const inject=['agents','agentPresets','agentDefaultModel','sessions','skills','systemPrompt','connection','webServer'];
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -23,9 +24,12 @@ export function apply(ctx,c){
      const agent=h.agent,options={scope:agent,cwd:c.workspace};
      stage=preset+':skills';const catalog=await ctx.skills.snapshot(options),body=await ctx.skills.get('task-onboarding',options);
      const msg={id:randomUUID(),role:'user',source:{kind:'user'},content:[{type:'text',text:'Configuration capability inspection only; do not run a task.'}]};
-     stage=preset+':instructions';const decision=await agentEvents(ctx,agent).waterfall('agent/pre-step',{messages:[msg],turn:1,step:1,signal:AbortSignal.timeout(15000)},async()=>({kind:'enter',messages:[msg]}));
+     stage=preset+':instructions';const modelSelection=agent.model.current(),signal=AbortSignal.timeout(15000);
+     if(!modelSelection)throw Error('NATIVE_MODEL_SELECTION_MISSING');
+     const assembly=await ctx.systemPrompt.assemble({...assembleContextFor(agent,signal),modelSelection});
+     const decision=await agentEvents(ctx,agent).waterfall('agent/pre-step',{messages:[msg],turn:1,step:1,signal,modelSelection,assembly},async()=>({kind:'enter',messages:[msg]}));
      const instructions=decision.messages?.filter(x=>x.source?.kind==='agent-instructions')??[];
-     const text=instructions.flatMap(m=>m.content).filter(x=>x.type==='text').map(x=>x.text).join('\n'),assembly=await ctx.systemPrompt.assemble(assembleContextFor(agent));
+     const text=instructions.flatMap(m=>m.content).filter(x=>x.type==='text').map(x=>x.text).join('\n');
      const globalSkills=catalog.skills.filter(x=>compat.globalSkills.includes(x.name));
      const pathsValid=compat.globalSkills.every(name=>globalSkills.some(s=>s.name===name&&s.resourceBase?.path===path.join(c.dshHome,'skills',name)));
      const globalRuleLoaded=text.includes('dsh-dual-host:end')&&text.includes('云端大肥鱼（Host role：cloud）');
@@ -47,7 +51,7 @@ export function apply(ctx,c){
    const gateway=ctx.get('taskGateway'),manager=ctx.get('onboardingTaskRuntime'),taskRuntime=manager?await manager.status({}):null;
    const runtimeScopeVerified=isManagedGatewayRuntime(gateway,taskRuntime);
    const origin=ctx.webServer.getOrigin();if(new URL(origin).hostname!=='127.0.0.1'||guard.attempts)throw Error('NATIVE_ADMISSION_SCOPE');
-   await fs.writeFile(path.join(c.control,'native-access.json'),JSON.stringify({url:ctx.connection.authenticatedUrl(origin)}),{flag:'wx',mode:0o600});
+   stage='web-entry';await fs.writeFile(path.join(c.control,'native-access.json'),JSON.stringify({url:nativeEntryUrl(ctx)}),{flag:'wx',mode:0o600});
    await fs.writeFile(path.join(c.control,'native-receipt.json'),JSON.stringify({ok:true,nonce:c.nonce,pid:process.pid,hostVersion:host.version,pluginVersion:VERSION,origin,im,roster:roster.map(x=>x.id),rows,modelAttempts:guard.attempts,modelAttemptScope:guard.scope,gatewayBound:!!gateway,taskRuntime,runtimeScopeVerified,workspace:c.workspace,dshHome:c.dshHome,agentsHome:c.agentsHome}),{flag:'wx',mode:0o600});
   }catch(e){await fs.writeFile(path.join(c.control,'native-diagnostic.json'),JSON.stringify({stage,name:e.name,code:e.code??null,message:String(e.message).slice(0,1000)}),{flag:'wx',mode:0o600}).catch(()=>{});await fs.writeFile(path.join(c.control,'native-receipt.json'),JSON.stringify({ok:false,nonce:c.nonce,pid:process.pid,error:/^NATIVE_[A-Z_]+$/.test(e.message)?e.message:'NATIVE_ADMISSION_FAILED',stage,rows,modelAttempts:guard.attempts,modelAttemptScope:guard.scope}),{flag:'wx',mode:0o600}).catch(()=>{});}
   finally{guard.dispose();}

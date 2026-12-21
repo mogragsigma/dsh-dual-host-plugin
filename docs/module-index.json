@@ -1,5 +1,5 @@
 {
-  "version": "2.0.1",
+  "version": "2.0.2",
   "scope": "Static imports/exports and literal test references; dynamic injection and transitive coverage require manual review.",
   "modules": {
     "bundle/a2a-dispatches.js": {
@@ -1085,7 +1085,7 @@
       ]
     },
     "bundle/index.js": {
-      "lines": 555,
+      "lines": 564,
       "imports": [
         "./a2a-endpoint.js",
         "./approval-chat.js",
@@ -1304,6 +1304,7 @@
         "tests/intervention-client.test.mjs",
         "tests/link-diagnostics.test.mjs",
         "tests/managed-artifacts.test.mjs",
+        "tests/managed-runtime.test.mjs",
         "tests/managed-triggers.test.mjs",
         "tests/model-selection.test.mjs",
         "tests/native-schedule-budget.test.mjs",
@@ -1433,7 +1434,7 @@
       ]
     },
     "bundle/managed-endpoint.js": {
-      "lines": 282,
+      "lines": 292,
       "imports": [
         "./managed-closeout.js",
         "./managed-cloud-policy.js",
@@ -1450,10 +1451,12 @@
       "exports": [
         "ManagedEndpoint",
         "executionBinding",
+        "restrictedToolNames",
         "validateManagedConfig"
       ],
       "referencedByTests": [
         "tests/cloud-autonomy.test.mjs",
+        "tests/host-compatibility-current.test.mjs",
         "tests/managed-development.test.mjs",
         "tests/managed-endpoint.test.mjs",
         "tests/managed-policy.test.mjs",
@@ -1497,9 +1500,10 @@
       ]
     },
     "bundle/managed-runtime.js": {
-      "lines": 186,
+      "lines": 204,
       "imports": [
         "./managed-cloud-policy.js",
+        "./task-context.js",
         "node:crypto",
         "node:path"
       ],
@@ -1508,6 +1512,7 @@
         "ManagedBudget",
         "ManagedSessions",
         "ManagedSlots",
+        "managedDefault",
         "resolveManagedModel",
         "selectManagedModel"
       ],
@@ -1606,7 +1611,7 @@
       "referencedByTests": []
     },
     "bundle/native-entry.js": {
-      "lines": 62,
+      "lines": 66,
       "imports": [
         "./index.js",
         "./onboarding-host.js",
@@ -1618,13 +1623,15 @@
         "./onboarding-task-runtime.js",
         "./task-artifacts.js",
         "./task-board.js",
-        "./workbench-host.js"
+        "./workbench-host.js",
+        "@deepseek-ai/cordis"
       ],
       "exports": [
         "apply",
         "inject"
       ],
       "referencedByTests": [
+        "tests/host-compatibility-current.test.mjs",
         "tests/market-bundle.test.mjs",
         "tests/native-entry-baseline.test.mjs",
         "tests/native-entry-lifetime.test.mjs",
@@ -1722,6 +1729,16 @@
         "tests/three-party-rules.test.mjs",
         "tests/trigger-entry.test.mjs",
         "tests/ui-contract.test.mjs"
+      ]
+    },
+    "bundle/native-web-entry.js": {
+      "lines": 27,
+      "imports": [],
+      "exports": [
+        "nativeEntryUrl"
+      ],
+      "referencedByTests": [
+        "tests/host-compatibility-current.test.mjs"
       ]
     },
     "bundle/notification-artifacts.js": {
@@ -2598,7 +2615,7 @@
       "referencedByTests": []
     },
     "bundle/onboarding-maintenance-plan.js": {
-      "lines": 213,
+      "lines": 242,
       "imports": [
         "./onboarding-boundary.js",
         "./onboarding-identity.js",
@@ -2629,7 +2646,7 @@
       ]
     },
     "bundle/onboarding-maintenance.js": {
-      "lines": 163,
+      "lines": 171,
       "imports": [
         "./onboarding-install-fs.js",
         "./onboarding-maintenance-fs.js",
@@ -2716,9 +2733,10 @@
       ]
     },
     "bundle/onboarding-native-probe.js": {
-      "lines": 56,
+      "lines": 60,
       "imports": [
         "./link-contract.js",
+        "./native-web-entry.js",
         "./onboarding-inspection-guard.js",
         "./onboarding-task-runtime-contract.js",
         "@deepseek-ai/dsh-agent",
@@ -2755,10 +2773,12 @@
       "lines": 678,
       "imports": [],
       "exports": [],
-      "referencedByTests": []
+      "referencedByTests": [
+        "tests/host-compatibility-current.test.mjs"
+      ]
     },
     "bundle/onboarding-node.js": {
-      "lines": 77,
+      "lines": 84,
       "imports": [
         "./onboarding-install-fs.js",
         "./onboarding-ssh.js",
@@ -2771,9 +2791,11 @@
         "NODE_RELEASE",
         "createNodeBootstrap",
         "nodeCommand",
+        "supportsStandaloneNode",
         "validateNodePlan"
       ],
       "referencedByTests": [
+        "tests/host-compatibility-current.test.mjs",
         "tests/node-bootstrap.test.mjs"
       ]
     },
@@ -3018,7 +3040,7 @@
       "referencedByTests": []
     },
     "bundle/onboarding-runtime-extension.js": {
-      "lines": 400,
+      "lines": 404,
       "imports": [
         "node:child_process",
         "node:url"
@@ -3462,7 +3484,7 @@
       ]
     },
     "bundle/onboarding-token-plan.js": {
-      "lines": 52,
+      "lines": 55,
       "imports": [
         "./onboarding-models.js"
       ],
@@ -3858,7 +3880,7 @@
       ]
     },
     "bundle/source-search.js": {
-      "lines": 90,
+      "lines": 104,
       "imports": [
         "./job-version.js",
         "./source-web.js",
@@ -4473,9 +4495,10 @@
       ]
     },
     "bundle/workbench-host.js": {
-      "lines": 124,
+      "lines": 123,
       "imports": [
         "./native-owner-origin.js",
+        "./native-web-entry.js",
         "./ssh-connector.js",
         "./task-board-a2a.js",
         "./task-board-development.js",
@@ -4883,7 +4906,7 @@
       ]
     },
     "ui-source/onboarding/maintenance-flow.js": {
-      "lines": 54,
+      "lines": 58,
       "imports": [],
       "exports": [
         "createMaintenanceFlow",
@@ -4919,7 +4942,7 @@
       ]
     },
     "ui-source/onboarding/maintenance.jsx": {
-      "lines": 33,
+      "lines": 35,
       "imports": [
         "./components",
         "./maintenance-flow",

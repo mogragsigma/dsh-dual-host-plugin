@@ -124,3 +124,75 @@ test('cross-filesystem capture is rejected in preview with no writes', {skip:pro
  const before=await fs.readFile(shared+'/AGENTS.md'),service=createOnboardingMaintenance(config,runtime),plan=await service.preview({action:'uninstall'});
  assert(!plan.canApply);assert(plan.conflicts.some(x=>x.code.endsWith('CROSS_DEVICE_REVIEW')));assert.deepEqual(await fs.readFile(shared+'/AGENTS.md'),before);assert(!(await exists(dsh+'/dual-host-onboarding/lock.json')));
 });
+
+const keep={action:'upgrade',preserveCustom:true};
+const approve=p=>({id:p.id,fingerprint:p.fingerprint,confirm:true});
+async function customize(f){
+ const skill=f.dsh+'/skills/task-direct-link/SKILL.md';
+ const own=await fs.readFile(f.rule,'utf8');
+ await fs.writeFile(f.rule,own.replace(/(<!-- dsh-dual-host:begin -->)[\s\S]*?(<!-- dsh-dual-host:end -->)/,'$1\r\nPRIVATE_RULE_202\r\n$2')+'USER TAIL');
+ await fs.appendFile(skill,'\nPRIVATE_SKILL_202\n');
+ return skill;
+}
+test('C202 explicit local preview preserves customized rules and Skill without adopting their bytes',async t=>{
+ const f=await fixture(t),skill=await customize(f),other=f.dsh+'/skills/task-onboarding/SKILL.md';
+ const extra=f.dsh+'/skills/task-direct-link/extra.txt';await fs.writeFile(extra,'sidecar');
+ const files=[f.rule,skill,extra],snap=()=>Promise.all(files.map(async file=>[(await fs.stat(file)).ino,await fs.readFile(file)])),before=await snap();
+ const strict=await f.service.preview({action:'upgrade'});assert(!strict.canApply);assert.equal(strict.canPreserveCustom,true);
+ const plan=await f.service.preview(keep);assert(plan.canApply);assert.notEqual(plan.fingerprint,strict.fingerprint);
+ assert.deepEqual(plan.changes.map(x=>x.path),[other]);assert.equal(plan.retained.filter(x=>x.reason==='custom_content_preserved').length,2);
+ assert(!JSON.stringify(plan).includes('PRIVATE_'));assert.deepEqual(await snap(),before);
+ const r=await f.service.apply(approve(plan));assert.equal(r.state,'committed');assert.equal(r.preservedCustom.length,2);
+ assert.deepEqual(await snap(),before);assert.deepEqual(await fs.readFile(other),await fs.readFile(source+'/skills/task-onboarding/SKILL.md'));
+ const svc=createOnboardingMaintenance(f.config,f.runtime);
+ const stat=await svc.status();assert.equal(stat.files.filter(x=>x.state==='preserved_custom').length,2);
+ assert.equal(stat.lastReceipt.preservedCustom.length,2);assert(!JSON.stringify(stat).includes('PRIVATE_'));
+ assert(!(await svc.preview({action:'upgrade'})).canApply);
+ const manifest=await fs.readFile(f.dsh+'/dual-host-onboarding/installed.json','utf8');
+ for(const item of JSON.parse(manifest).files)assert(!Buffer.from(item.managedData,'base64').toString().includes('PRIVATE_'));
+ await fs.unlink(other);const repair=await svc.preview({action:'repair'});assert(repair.canApply);
+ assert.deepEqual(repair.changes.map(x=>x.path),[other]);assert.equal((await svc.apply(approve(repair))).state,'committed');
+ assert(!(await svc.preview({action:'uninstall'})).canApply);assert.deepEqual(await snap(),before);
+ await fs.unlink(skill);assert(!(await svc.preview({action:'repair'})).canApply);
+});
+test('C202 invalid markers, unknown same-name directories, and symlinks still block preservation',async t=>{
+ const f=await fixture(t),skill=await customize(f),orig=await fs.readFile(f.rule,'utf8');
+ for(const change of [orig.replace('<!-- dsh-dual-host:end -->',''),orig+'<!-- dsh-dual-host:begin -->',orig.replace('<!-- dsh-dual-host:end -->','inside <!-- dsh-dual-host:end -->'),orig.replace('begin','temp').replace(':end',':begin').replace(':temp',':end')]){
+  await fs.writeFile(f.rule,change);assert(!(await f.service.preview(keep)).planReady);
+ }
+ await fs.writeFile(f.rule,orig);const shared=f.agents+'/skills/task-direct-link';await fs.mkdir(shared,{recursive:true});
+ const collision=await f.service.preview(keep);assert(!collision.planReady);assert(collision.conflicts.some(x=>x.code.endsWith('SHARED_SKILL_CONFLICT')));
+ await fs.rmdir(shared);await fs.unlink(skill);await fs.symlink(f.rule,skill);
+ assert(!(await f.service.preview(keep)).planReady);
+ for(const action of ['repair','uninstall'])await assert.rejects(f.service.preview({...keep,action}),/INVALID_ARGUMENTS/);
+ await assert.rejects(f.service.preview({...keep,preserveCustom:'yes'}),/INVALID_ARGUMENTS/);
+ const cloud=createOnboardingMaintenance({onboarding:{...f.config.onboarding,role:'cloud'}},f.runtime);
+ await assert.rejects(cloud.preview(keep),/INVALID_ARGUMENTS/);
+});
+test('C202 any edit invalidates preserve plan, even to a file that would be skipped',async t=>{
+ const f=await fixture(t),skill=await customize(f),p=await f.service.preview(keep);
+ assert(p.canApply);await fs.appendFile(skill,'later');const before=await targets(f);
+ await assert.rejects(f.service.apply(approve(p)),/PLAN_DRIFT/);assert.deepEqual(await targets(f),before);
+});
+test('C202 concurrent edit during maintenance rolls other writes back, leaving the user edit intact',async t=>{
+ const f=await fixture(t),skill=await customize(f),other=f.dsh+'/skills/task-onboarding/SKILL.md',before=await fs.readFile(other);
+ const svc=createOnboardingMaintenance(f.config,{...f.runtime,maintenanceHook:async phase=>{if(phase==='after_write')await fs.appendFile(skill,'newer');}});
+ const p=await svc.preview(keep);assert(p.canApply);const r=await svc.apply(approve(p));assert.equal(r.state,'rolled_back');
+ assert.deepEqual(await fs.readFile(other),before);assert.match(await fs.readFile(skill,'utf8'),/newer$/);
+});
+
+test('C202 schema2 ownership from a previous upgrade also preserves edits and isolates configuration',async t=>{
+ const f=await fixture(t);
+ const comp=f.old+'/compatibility.json',v=JSON.parse(await fs.readFile(comp));v.version='0.33.0-alpha.9';
+ await fs.writeFile(comp,JSON.stringify(v));
+ const first=createOnboardingMaintenance(f.config,{...f.runtime,source:f.old});
+ assert.equal((await apply(f,'upgrade',first)).r.state,'committed');
+ const skill=await customize(f),cfg=f.dsh+'/cordis.patch.yml';
+ await fs.writeFile(cfg,'# synthetic config\ncustom: true\n');
+ const files=[skill,f.rule,cfg],read=()=>Promise.all(files.map(file=>fs.readFile(file))),before=await read();
+ const p=await f.service.preview(keep);assert.equal(p.installedVersion,v.version);
+ assert(p.canApply);assert.deepEqual(p.changes.map(c=>c.path),[f.dsh+'/skills/task-onboarding/SKILL.md']);
+ assert.equal((await f.service.apply(approve(p))).preservedCustom.length,2);
+ assert.deepEqual(await read(),before);
+ assert.equal((await createOnboardingMaintenance(f.config,f.runtime).status()).state,'custom_preserved');
+});

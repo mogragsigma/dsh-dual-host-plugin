@@ -41,7 +41,11 @@ async function runtimeStopPreview(q,j){return (await runtimeStopModule(q)).previ
 async function runtimeStop(q,j,io){return (await runtimeStopModule(q)).apply(q,j,io);}
 async function runtimeTool(file){const real=await fs.realpath(file),r=await regular(real,2097152);if(!r)fail('RUNTIME_TOOL_MISSING');return {path:real,...r.identity,sha256:r.sha256};}
 async function runtimePlan(q){
- const s=await runtimeSource(q);if(process.platform!=='linux'||Number(process.versions.node.split('.')[0])<22)fail('RUNTIME_PLATFORM_UNSUPPORTED');
+ const s=await runtimeSource(q);
+ // Self-contained, archived controller: recheck the standalone Node gate on the executing host.
+ const [major,minor,patch]=process.versions.node.split('.').map(Number);
+ if(process.platform!=='linux'||!/^\d+\.\d+\.\d+$/.test(process.versions.node)||
+    !(major===24&&(minor>22||minor===22&&patch>=3)||major===26&&(minor>13||minor===13&&patch>=1)||major>26))fail('RUNTIME_PLATFORM_UNSUPPORTED');
  let npm=null;for(const file of [path.join(path.dirname(process.execPath),'npm'),'/usr/local/bin/npm','/usr/bin/npm'])try{npm=await runtimeTool(file);break;}catch(e){if(e.code!=='ENOENT')throw e;}
  if(!npm||path.basename(npm.path)!=='npm-cli.js')fail('RUNTIME_NPM_MISSING');
  const im=q.im===true,prefix=im?'runtime-im':'runtime';

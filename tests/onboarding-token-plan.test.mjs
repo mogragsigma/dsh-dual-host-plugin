@@ -24,6 +24,15 @@ test('optional token adapter is dormant without a binding, including missing dep
  await f.put();await assert.rejects(f.models.preview({enabled:true}),/ADAPTER_UNAVAILABLE/);assert.equal(loads,1);assert.equal(f.adapters.size,0);
  const ds=createOnboardingModels({}, {},f.runtime);assert.equal((await ds.status()).state,'not_configured');
 });
+test('catalog and row origin drift cannot redirect an existing credential',async()=>{
+ for(const [baseUrl,row] of [[TOKEN_PLAN_ENDPOINT,'https://other.invalid'],['https://other.invalid','https://other.invalid']]){
+  const provider={id:'qwen-token-plan-cn',baseUrl,getModels:()=>[{provider:'qwen-token-plan-cn',api:'openai-completions',baseUrl:row}]};
+  let reached=false;
+  const f=fixture({loadTokenPlan:async()=>({catalog:{qwenTokenPlanCnProvider:()=>provider},models:{createProvider(){reached=true;}},protocol:{openAICompletionsApi(){return {};}}})});
+  await f.put();await assert.rejects(f.models.preview({enabled:true}),/ADAPTER_UNAVAILABLE/);
+  assert.equal(reached,false);assert.equal(f.adapters.size,0);
+ }
+});
 test('DeepSeek keys do not satisfy Token Plan and ordinary form cannot redirect endpoint',async()=>{
  const f=fixture();await f.put('deepseek-local');await f.put('deepseek-cloud');await assert.rejects(f.models.preview({enabled:true}),/CREDENTIAL_REQUIRED/);
  await assert.rejects(f.models.preview({enabled:true,endpoint:'https://invalid.example'}),/ARGUMENTS/);assert.equal(f.adapters.size,0);

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "plugin": "@mogragsigma/dsh-dual-host-plugin",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "publicEntry": "native-entry.js",
   "hostBaseline": "0.2.1-rc.5",
   "imOptional": {
@@ -17,8 +17,8 @@
       }
     ],
     "validation": "isolated actual macOS/ECS Host; public delivery contract v1; no private runtime import",
-    "installationVersion": "5.9.1",
-    "installationAcceptance": "0.33.3: isolated rc.5 Host load only; historical delivery/receipt acceptance remains tied to testedVersion 5.6.0"
+    "installationVersion": "5.14.1",
+    "installationAcceptance": "2.0.2: isolated no-account Host and public contract checks only; no new real delivery claim 5.6.0"
   },
   "nativePresets": [
     "standard",
@@ -861,7 +861,7 @@
     "formalDeployment": false
   },
   "onboardingNodeBootstrap": {
-    "node": "22.23.4",
+    "node": "24.22.3",
     "architectures": [
       "linux-x64",
       "linux-arm64"
@@ -871,7 +871,7 @@
     "minimumPython": "3.8",
     "globalNodeMutation": false,
     "autoRetry": false,
-    "releaseSource": "https://nodejs.org/dist/v22.23.4/SHASUMS256.txt"
+    "releaseSource": "https://nodejs.org/dist/v24.22.3/SHASUMS256.txt"
   },
   "onboardingHostRestart": 1,
   "onboardingRuntimeCleanup": 1,
@@ -978,13 +978,13 @@
     "realPlatformTest": "local isolated official Web roles + real test Feishu; not production ECS/Desktop"
   },
   "hostCompatibilityPolicy": {
-    "declaredRange": ">=0.2.1-rc.5 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0",
-    "standalonePinnedHost": "0.2.2-rc.1",
-    "targetHost": "0.2.2-rc.1",
+    "declaredRange": ">=0.2.1-rc.5 <0.2.2-0 || >=0.2.2-rc.1 <0.2.3-0 || >=0.3.0-rc.4 <0.3.1-0",
+    "standalonePinnedHost": "0.3.0-rc.4",
+    "targetHost": "0.3.0-rc.4",
     "scope": "Stable release-line declaration; installation and live activation are separate facts. Broad range admission is not per-version acceptance; see releaseContract and current acceptance report."
   },
   "releaseContract": {
-    "version": "2.0.1",
+    "version": "2.0.2",
     "stage": "stable",
     "historicalFields": "Legacy approval/development/onboarding contracts remain for historical compatibility; they are not new-task policy or proof of 2.0 activation.",
     "policy": "cloud-autonomous-v1",
@@ -1015,7 +1015,7 @@
       "newTaskTotal": "explicitly confirmed finite per-period total, never model-call cap"
     },
     "legacyWizard": "Owned read-only runtime is historical; not the native cloud execution activation path",
-    "supportEvidence": "DSH 0.2.2-rc.1; 0.2.1-rc.5 lower-bound validation tracked separately; selected Feishu dsh-im 5.9.1 real business evidence; not all platforms",
+    "supportEvidence": "DSH 0.3.0-rc.4 compatibility target; historical 0.2.2-rc.1 and 0.2.1-rc.5 evidence retained; selected Feishu 5.9.1 results do not establish 5.14.1 delivery",
     "notSupported": [
       "reverse-local-managed-worker",
       "gitee-product-pr",

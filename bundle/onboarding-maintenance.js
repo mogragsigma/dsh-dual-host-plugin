@@ -9,6 +9,7 @@ const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const receipt=j=>({id:j.id,action:j.action,state:j.state,error:j.error??null,review:j.review??[],version:j.afterManifest?.version??null,
+ preservedCustom:j.afterManifest?.files.filter(f=>f.preservedFor).map(f=>f.path)??[],
  files:j.items.map(x=>({path:x.path,action:x.action})),directoryResults:j.directoryResults??[],canRecover:['applying','rolling_back','needs_review'].includes(j.state),
  rulesAndSkillsOnly:true,pluginBinaryChanged:false,credentialsChanged:false,activationVerified:false,initialization:false,executionAuthorized:false});
 
@@ -52,8 +53,9 @@ export function createOnboardingMaintenance(config={},runtime={}){
   }
  }
  async function preview(args){
-  if(!object(args)||Object.keys(args).join()!=='action'||!['upgrade','repair','uninstall'].includes(args.action))fail('INVALID_ARGUMENTS');
-  const p=await planner.prepare(args.action);p.id=randomUUID();p.expiresAt=now()+300000;plans.clear();plans.set(p.id,p);
+  if(!object(args)||!['upgrade','repair','uninstall'].includes(args.action)||
+   !(Object.keys(args).join()==='action'||Object.keys(args).sort().join()==='action,preserveCustom'&&args.preserveCustom===true))fail('INVALID_ARGUMENTS');
+  const p=await planner.prepare(args.action,args.preserveCustom===true);p.id=randomUUID();p.expiresAt=now()+300000;plans.clear();plans.set(p.id,p);
   const needsChange=p.operations.length>0||p.view.installedVersion!==p.view.targetVersion||args.action==='uninstall';
   return {...p.view,id:p.id,expiresAt:p.expiresAt,canApply:p.view.planReady&&needsChange,mutationAvailable:true};
  }
@@ -107,7 +109,7 @@ export function createOnboardingMaintenance(config={},runtime={}){
   const plan=plans.get(args.id);if(!plan||now()>plan.expiresAt||args.fingerprint!==plan.view.fingerprint)fail('PLAN_EXPIRED');
   if(!plan.view.planReady)fail('PLAN_BLOCKED');busy=true;plans.delete(args.id);let j,locked=false;
   try{
-   const fresh=await planner.prepare(plan.view.action);if(fresh.view.fingerprint!==args.fingerprint)fail('PLAN_DRIFT');
+   const fresh=await planner.prepare(plan.view.action,plan.view.preserveCustom);if(fresh.view.fingerprint!==args.fingerprint)fail('PLAN_DRIFT');
    if(!fresh.operations.length&&fresh.view.installedVersion===fresh.view.targetVersion&&plan.view.action!=='uninstall')fail('PLAN_BLOCKED');
    const beforeManifest=await snapshot(path.join(c.state,'installed.json'),2097152),beforeLatest=await snapshot(path.join(c.state,'latest.json'),2097152);
    j={schema:2,id:args.id,fingerprint:args.fingerprint,action:plan.view.action,state:'applying',createdAt:now(),
@@ -119,6 +121,12 @@ export function createOnboardingMaintenance(config={},runtime={}){
    await ancestors(path.join(c.state,'maintenance-transactions'));await fs.mkdir(path.join(c.state,'maintenance-transactions'),{recursive:true,mode:0o700});await fs.mkdir(dir(c,args.id),{mode:0o700});await save(c,j);
    for(let n=0;n<j.items.length;n++){await ensureDirs(c,j,path.dirname(j.items[n].path));await publishMaintenanceItem(j.items[n],dir(c,j.id),n,()=>save(c,j),runtime.maintenanceHook);}
    for(const i of j.items){const s=await snapshot(i.path);if(i.after===null?!s.missing:s.sha256!==i.afterHash||!sameIdentity(s,i.published))fail('MAINTENANCE_FILE_DRIFT');}
+   // Skipped files have no rollback item. Recheck their identity and bytes
+   // before committing the manifest, and never attempt to restore them.
+   for(const file of fresh.skipped){
+    const prior=fresh.observations.find(o=>o.path===file&&o.snapshot);
+    if(!prior||!equal(await snapshot(file),prior.snapshot))fail('MAINTENANCE_FILE_DRIFT');
+   }
    if(j.afterManifest){j.afterManifest.ownedDirs=[...new Map([...j.ownedDirs,...j.dirs].map(d=>[d.path,d])).values()];await save(c,j);}
    if(!equal(await snapshot(path.join(c.state,'installed.json'),2097152),beforeManifest)||!equal(await snapshot(path.join(c.state,'latest.json'),2097152),beforeLatest))fail('MAINTENANCE_STATE_DRIFT');
    if(j.afterManifest===null){await fs.unlink(path.join(c.state,'installed.json'));await syncDirectory(c.state);}else await atomicState(path.join(c.state,'installed.json'),j.afterManifest);

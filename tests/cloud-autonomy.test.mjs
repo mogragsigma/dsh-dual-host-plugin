@@ -157,11 +157,25 @@ test('O14 file changed between intent validation and actual snapshot cannot fals
 test('O18 native task tool uses public IM session classification, no new identity/IM approval path',async t=>{
  const f=setup(t),agent=f.agent('im-entry','把这件工作交给云端，不提交、不发布。'),tool=f.tools.get('task_submit');
  await assert.rejects(tool.execute({goal:'native create',target:'cloud',intent:'register'},{agent,callId:'create'}),/CHANNEL_UNSUPPORTED/);
- f.g.ctx.get=n=>n==='dshIm'?{describeConversation:async()=>({channel:'feishu',botId:'existing-owner-admitted'})}:undefined;
+ f.g.ctx.get=n=>n==='dshIm'?{describeConversation:async()=>({channel:'feishu',botId:'existing-owner-admitted'})}:n==='agentDefaultModel'?{currentSelection:()=>policy}:undefined;
  const saved=await tool.execute({goal:'native create',target:'cloud',intent:'register'},{agent,callId:'create'});assert.equal(saved.status,'accepted');assert.equal(JSON.parse(f.g.catalog.head(saved.task_id).goal).channel,'cloud-im');
- const cwd=realpathSync(f.dir),queued=await f.tools.get('task_execute').execute({task_id:saved.task_id,expected_revision:1,cwd,development:null},{agent,callId:'execute'});assert.equal(queued.state,'queued');assert.equal(f.g.store.db.prepare('SELECT count(*) n FROM approval_credentials').get().n,0);assert.equal(f.g.store.db.prepare('SELECT count(*) n FROM approval_requests').get().n,0);
+ const cwd=realpathSync(f.dir),queued=await f.tools.get('task_execute').execute({task_id:saved.task_id,expected_revision:1,cwd,development:null},{agent,callId:'execute'});assert.equal(queued.state,'queued');assert.deepEqual(queued.budget.policy,policy);assert.equal(f.g.store.db.prepare('SELECT count(*) n FROM approval_credentials').get().n,0);assert.equal(f.g.store.db.prepare('SELECT count(*) n FROM approval_requests').get().n,0);
  const identity=await f.tools.get('task_identity').execute({}, {agent,callId:'identity'});assert.equal(identity.worker_capability,'native-cloud-continuous');
 });
 
 test('C07 early manual candidate with description is reused by automatic closeout without duplicate or model',async t=>{const f=await prepared(t);const a=await f.ep.artifact(f.b,{path:'result.txt',stage:'candidate',description:'original file introduction'});await f.ep.closeout.intent(f.b,{summary:'done',review:'checked'});const r=await f.ep.closeout.finish(f.b);assert.equal(r.outcome,'ready');const records=f.g.store.db.prepare('SELECT record FROM task_artifacts WHERE task_id=?').all(f.c.id);assert.equal(records.length,1);assert.equal(JSON.parse(records[0].record).id,a.artifact.id);assert.equal(JSON.parse(records[0].record).description,'original file introduction');assert.equal(f.sideEffects.model,0);});
 test('C08 lost candidate reply does not lose introduction; explicit changed metadata still conflicts',async t=>{const f=await prepared(t);await f.ep.artifact(f.b,{path:'result.txt',stage:'candidate',description:'retained'});f.ep.db.prepare('DELETE FROM managed_endpoint_artifacts WHERE task_id=?').run(f.c.id);await assert.rejects(f.ep.artifact(f.b,{path:'result.txt',stage:'candidate',description:'different'}),/ARTIFACT_EVENT_CONFLICT/);await f.ep.closeout.intent(f.b,{summary:'done',review:'checked'});assert.equal((await f.ep.closeout.finish(f.b)).outcome,'ready');assert.equal(f.g.store.db.prepare('SELECT count(*) n FROM task_artifacts WHERE task_id=?').get(f.c.id).n,1);assert.equal(f.ep.db.prepare('SELECT count(*) n FROM managed_endpoint_artifacts WHERE task_id=?').get(f.c.id).n,1);});
+
+test('C202 default follows DSH for new tasks, not replays of a bound execution',async t=>{
+ const f=setup(t);let current={provider:'host',model:'first'};
+ f.g.ctx.get=k=>k==='agentDefaultModel'?{currentSelection:()=>current}:undefined;
+ f.g.ctx.llm.resolveCallConfig=async p=>{if(!p.provider)throw Error('NO_ADAPTER');return p;};
+ assert.deepEqual((await f.g.call('source_capabilities',{})).default_model,current);
+ const a=await create(f,'first');assert.deepEqual((await queue(f,a)).budget.policy,current);
+ const run=begin(f);finish(f,run);current={provider:'host',model:'next'};
+ const again=await queue(f,a);assert.equal(again.state,'idle');assert.equal(again.budget.policy.model,'first');
+ const b=await create(f,'second');assert.deepEqual((await queue(f,b)).budget.policy,current);
+ f.g.ctx.llm.resolveCallConfig=async()=>{throw Error('do-not-disclose');};
+ const c=await create(f,'not-queued');await assert.rejects(queue(f,c),/TASK_RUNTIME_MODEL_RESOLUTION_FAILED/);
+ assert.equal(f.g.execution.get(c.id),undefined);
+});

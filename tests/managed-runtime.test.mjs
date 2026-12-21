@@ -159,3 +159,36 @@ test('approved budget amendment preserves consumption and rejects below-used lim
  b.reserve('t',{...policy,model:'changed'},'root');
  assert.throws(()=>b.bind('t',policy,{maxRequests:1,endAt:200},{amend:true}),/BUDGET_BELOW_USED/);
 });
+
+test('C202 reads the current public DSH default without persisting, guessing or caching it',async()=>{
+ let model='one',reads=0;
+ const service={currentSelection(){reads++;return Object.freeze({provider:'host',model,reasoningEffort:'low'});}};
+ const ctx={get:n=>n==='agentDefaultModel'?service:undefined,llm:{resolveCallConfig:async a=>{
+  if(!a.provider||!a.model)throw Error('NO_ADAPTER');return {...a,maxTokens:999};
+ }}};
+ assert.deepEqual(await resolveManagedModel(ctx),{provider:'host',model:'one',reasoningEffort:'low'});
+ model='two';assert.equal((await resolveManagedModel(ctx)).model,'two');
+ assert.deepEqual(await resolveManagedModel(ctx,null,policy),policy);
+ assert.deepEqual(await resolveManagedModel(ctx,{...policy,model:'user'},policy),{...policy,model:'user'});
+ assert.equal(reads,2);
+});
+test('C202 missing, broken and rejected selections fail safely, never use another provider',async()=>{
+ const calls=[],ctx={llm:{resolveCallConfig:async a=>{calls.push(a);throw Error('SECRET upstream details');}}};
+ await assert.rejects(resolveManagedModel(ctx),/^Error: TASK_RUNTIME_MODEL_DEFAULT_UNAVAILABLE$/);
+ ctx.get=()=>({currentSelection:()=>({provider:'half'})});
+ await assert.rejects(resolveManagedModel(ctx),/MODEL_DEFAULT_UNAVAILABLE/);
+ ctx.get=()=>({currentSelection:()=>{throw Error('SECRET');}});
+ await assert.rejects(resolveManagedModel(ctx),/^Error: TASK_RUNTIME_MODEL_DEFAULT_UNAVAILABLE$/);
+ ctx.get=()=>({currentSelection:()=>policy});
+ await assert.rejects(resolveManagedModel(ctx,{provider:'broken'}),/MODEL_POLICY_INVALID/);
+ await assert.rejects(resolveManagedModel(ctx,policy),/^Error: TASK_RUNTIME_MODEL_RESOLUTION_FAILED$/);
+ assert.equal(calls.filter(x=>x.provider).length,1);
+});
+
+test('C202 unresolved model selection is actionable, not a transient retry',async()=>{
+ const {errorInfo}=await import('../bundle/link-contract.js');
+ for(const suffix of ['DEFAULT_UNAVAILABLE','RESOLUTION_FAILED','POLICY_INVALID','CHANGED','UNAVAILABLE']){
+  const code='TASK_RUNTIME_MODEL_'+suffix,detail=errorInfo(new Error(code));
+  assert.equal(detail.code,code);assert.equal(detail.retry,'operator_review');
+ }
+});

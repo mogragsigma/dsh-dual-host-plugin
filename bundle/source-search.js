@@ -14,8 +14,22 @@ export async function createTaskSearchReader(ctx,config){
   // Reuse the installed native transport; a declared but uninstalled/bypassed route must not fall back to direct.
   if(!proxyRouteFor(new URL(base)).proxied&&Object.entries(process.env).some(([k,v])=>/^(?:https?|all)_proxy$/i.test(k)&&v))throw Error('SOURCE_PROXY_UNSUPPORTED');
   const credentials=ctx.get?.('credentials')??ctx.credentials;if(!credentials?.resolve)throw Error('SOURCE_SEARCH_CREDENTIAL_UNAVAILABLE');
+  // 0.2.x requests a key, 0.3.x requests per-destination authorization.
+  // Only use the task's credential; never inherit the conversation's account.
+  const resolveApiKey=async()=>{
+   signal.throwIfAborted();
+   const key=(await credentials.resolve(reference))?.value;
+   signal.throwIfAborted();
+   if(typeof key!=='string'||!key.trim())throw Error('SOURCE_SEARCH_CREDENTIAL_UNAVAILABLE');
+   return key;
+  };
+  const authorize=async endpoint=>{
+   if(endpoint!==base+'/messages')throw Error('SOURCE_SEARCH_PROVIDER_UNSUPPORTED');
+   const key=await resolveApiKey();
+   return {kind:'api-key',headers:{'x-api-key':key,authorization:'Bearer '+key}};
+  };
   const provider=new DeepSeekSearchProvider(()=>({baseURL:base,model:policy.model,apiVersion:'2023-06-01',maxTokens:2048,maxUses:1,
-   apiKeyEnv:reference,resolveApiKey:async()=>{signal.throwIfAborted();return (await credentials.resolve(reference))?.value;},recordRequest}));
+   apiKeyEnv:reference,resolveApiKey,authorize,recordRequest}));
   return provider.search({query,maxResults:5},signal);
  }};
 }

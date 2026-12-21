@@ -26,10 +26,10 @@ import urllib.request
 import uuid
 
 OWNER = 'dsh-dual-host-node-bootstrap'
-VERSION = '22.23.4'
+VERSION = '24.22.3'
 RELEASES = {
-    'x64': 'b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406',
-    'arm64': 'f7a1e486dbc8b286847815b477d4fb5e9fb963ed4489c3e1588853d685f589f9',
+    'x64': '061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2',
+    'arm64': '261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8',
 }
 MAX_ARCHIVE = 134217728
 MAX_EXPANDED = 536870912

@@ -3,14 +3,14 @@ title: "大肥鱼2.0安装与启用"
 description: "根发布包的原生DSH配置路径和首发边界"
 author: "大肥鱼 bot 项目组"
 created: "2026-11-08"
-updated: "2026-11-10"
-version: "2.0.1"
+updated: "2026-12-21"
+version: "2.0.2"
 status: "draft"
 ---
 
 # 大肥鱼2.0安装与启用
 
-> 2.0.1安装说明；发布状态以包来源回读为准。以下是公开的原生DSH配置路径，不是灰度脚本。
+> 2.0.2安装说明；发布状态以包来源回读为准。以下是公开的原生DSH配置路径，不是灰度脚本。
 > 包安装、配置保存、运行时已加载、双端已连接和任务已执行是不同状态。
 
 ## 一、安装与版本
@@ -19,11 +19,15 @@ status: "draft"
 在每端自己的DSH、HOME、DSH_HOME、DSH_AGENTS_HOME和实际profile中执行：
 
 ```sh
-dsh plugin --profile YOUR_PROFILE add /absolute/path/dsh-dual-host-plugin-2.0.1.tgz --allow-build=koffi
+dsh plugin --profile YOUR_PROFILE add /absolute/path/dsh-dual-host-plugin-2.0.2.tgz --allow-build=koffi
 ```
 
-不要使用正式profile做测试；不要向插件内另装DSH依赖。独立新建Host模板锁定0.2.2-rc.1，
+不要使用正式profile做测试；不要向插件内另装DSH依赖。独立新建Host模板锁定 DSH 0.3.0-rc.4、可选 dsh-im 5.14.1，
+需要 Node ^24.22.3 或 >=26.13.1，独立引导使用 24.22.3。这个要求仅针对新模板，
 不代表安装插件会升级现有Host。宽兼容准入与逐版本实测不同，见根兼容声明及验收记录。
+
+升级已有实例时先检查对应 profile 内 IM 依赖、加载项与实际服务；保存的收件人不代表机器人正在接收。
+旧实例没有明确启用 continuity 和 managedExecution 时，不会因安装插件自动切换任务策略。
 
 ## 二、使用原生profile配置启用
 

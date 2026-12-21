@@ -1,3 +1,4 @@
+import {Context} from '@deepseek-ai/cordis';
 import {createOnboardingTaskRuntime} from './onboarding-task-runtime.js';
 import {nativeTaskRuntimeAdapter} from './onboarding-task-runtime-native.js';
 import {installOnboarding} from './onboarding-host.js';
@@ -16,9 +17,12 @@ export const inject=[];
 // normal Cordis lifecycle releases the claim; a duplicate never releases another.
 const owners=new WeakMap();
 function claimOwner(ctx){
- if(!ctx.root)return; // Non-Host embedding/tests have no shared application root.
- if(owners.has(ctx.root))throw Error('DUPLICATE_NATIVE_ENTRY');
- const root=ctx.root,claim={};owners.set(root,claim);
+ // Cordis 4.2 moved the application root to a symbol. Reading .root
+ // directly on its context is now a service lookup and throws.
+ const root=(Context.root && ctx[Context.root]) ?? ctx.root;
+ if(!root)return; // Non-Host embedding/tests have no shared application root.
+ if(owners.has(root))throw Error('DUPLICATE_NATIVE_ENTRY');
+ const claim={};owners.set(root,claim);
  try{ctx.effect(()=>()=>{if(owners.get(root)===claim)owners.delete(root);});}
  catch(error){if(owners.get(root)===claim)owners.delete(root);throw error;}
 }
